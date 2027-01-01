@@ -1,13 +1,13 @@
 /* ============================================================
-   Truth & Dare  —  serverless multiplayer over public MQTT
-   Host-authoritative: room creator owns the state and publishes
-   it retained, everyone else sends actions.
+   Truth & Dare  —  serverless multiplayer party game
+   Host-authoritative: the room creator owns the state and
+   publishes it retained; everyone else sends actions.
    ============================================================ */
 
 const $  = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 
-const NS = 'tnd7x';
+const NS = 'tnd8x';
 const BROKERS = [
   'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
@@ -15,25 +15,96 @@ const BROKERS = [
 ];
 
 const CATS = {
-  truth:     { ico:'💬', nm:'Truth',     ds:'Sach bolo',        key:'t' },
-  dare:      { ico:'🔥', nm:'Dare',      ds:'Karke dikhao',     key:'d' },
-  situation: { ico:'⚖️', nm:'Situation', ds:'Kisko bachaoge',   key:'s' },
-  blopper:   { ico:'🎭', nm:'Blopper',   ds:'Naam set karo',    key:'b' }
+  truth:     { ico:'💬', nm:'Truth',       ds:'Tell the truth',   key:'t' },
+  dare:      { ico:'🔥', nm:'Dare',        ds:'Do it, prove it',  key:'d' },
+  situation: { ico:'⚖️', nm:'Situation',   ds:'Save only one',    key:'s' },
+  blooper:   { ico:'🎭', nm:'Blooper',     ds:'Sort the names',   key:'b' },
+  likely:    { ico:'🫵', nm:'Most Likely', ds:'Name one of us',   key:'l' },
+  rank:      { ico:'🪜', nm:'Rank It',     ds:'Rank everyone',    key:'r' }
 };
-const CATKEYS = ['truth','dare','situation','blopper'];
+const CATKEYS = ['truth','dare','situation','blooper','likely','rank'];
 
 const SLOTS = [
-  { k:'dil',    ico:'❤️',  nm:'दिल' },
-  { k:'dimag',  ico:'🧠',  nm:'दिमाग' },
-  { k:'kutta',  ico:'🐶',  nm:'कुत्ते की शक्ल' },
-  { k:'friend', ico:'🤝',  nm:'फ्रेंड' },
-  { k:'poop',   ico:'💩',  nm:'टट्टी' }
+  { k:'heart',  ico:'❤️', nm:'Heart' },
+  { k:'brain',  ico:'🧠', nm:'Brain' },
+  { k:'dog',    ico:'🐶', nm:'Dog Face' },
+  { k:'friend', ico:'🤝', nm:'Friend' },
+  { k:'poop',   ico:'💩', nm:'Poop' }
 ];
 
+const REAX = ['😂','🔥','💀','👏','😳'];
+const MEDALS = ['🥇','🥈','🥉','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣'];
 const AVC = ['#ff7a4d','#ffc93c','#4db8ff','#b07cff','#3ddc97','#ff5a6e','#6fd3ff','#ffa6d2'];
+
+/* ---------------- ready-made prompts ---------------- */
+const BANK = {
+  truth: [
+    "What is the most embarrassing thing on your phone right now?",
+    "What is a lie you told someone this week?",
+    "Who was the last person you searched for online?",
+    "What is the dumbest reason you have ever cried?",
+    "Rate everyone here out of 10. Be honest.",
+    "What is the worst thing you have said about a friend?",
+    "What is one habit of yours that nobody here knows about?",
+    "Which person here would you never share a room with?",
+    "What is the biggest secret you keep from your parents?",
+    "What is something you pretend to like but actually hate?"
+  ],
+  dare: [
+    "Do 15 pushups and send a photo in the middle of them.",
+    "Send a selfie with the weirdest face you can make.",
+    "Take a photo of your room exactly as it is. No cleaning.",
+    "Show a photo of the last thing you ate.",
+    "Put a towel on your head and take a serious passport photo.",
+    "Hold ice on your face for 20 seconds, photo as proof.",
+    "Show us your screen time for today.",
+    "Take a photo standing on one leg holding a book on your head.",
+    "Photo of you holding the ugliest item in your house.",
+    "Take a photo of your last 3 search results."
+  ],
+  situation: [
+    ["Your mom","Your best friend"],
+    ["Your phone","Your pet"],
+    ["Your crush","All your money"],
+    ["Your laptop","Your sibling"],
+    ["WiFi forever","Your closest friend"],
+    ["Your favourite food","Your favourite person"],
+    ["Your memories","Your future"],
+    ["Your pet","Your savings"]
+  ],
+  blooper: [
+    ["Your maths teacher","Your neighbour","Your ex","Your boss","Your cousin"],
+    ["Your school principal","The group topper","Your landlord","Your first crush","Your gym trainer"],
+    ["Your best friend","A random stranger","Your worst enemy","Your childhood friend","Your roommate"],
+    ["Your favourite actor","Your least favourite teacher","Your barber","Your doctor","Your driver"]
+  ],
+  likely: [
+    "Most likely to get arrested for something stupid",
+    "Most likely to become famous",
+    "Most likely to ghost the group chat",
+    "Most likely to get married first",
+    "Most likely to cry during a movie",
+    "Most likely to forget their own birthday",
+    "Most likely to fail and still brag about it",
+    "Most likely to fight a stranger online",
+    "Most likely to spend their whole salary in one day",
+    "Most likely to fall asleep in a meeting"
+  ],
+  rank: [
+    "Rank everyone on who would survive a zombie apocalypse",
+    "Rank everyone on who lies the most",
+    "Rank everyone on who would be the worst roommate",
+    "Rank everyone on who spends the most money",
+    "Rank everyone on who would make the best parent",
+    "Rank everyone on who is actually the funniest",
+    "Rank everyone on who panics first in an emergency",
+    "Rank everyone on who is the most dramatic"
+  ]
+};
 
 /* ---------------- identity ---------------- */
 function uid(n){ const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s=''; for(let i=0;i<n;i++) s+=c[Math.floor(Math.random()*c.length)]; return s; }
+function pick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
 let myId = localStorage.getItem('tnd_id');
 if(!myId){ myId = uid(10)+Date.now().toString(36); localStorage.setItem('tnd_id', myId); }
 let myName = localStorage.getItem('tnd_name') || '';
@@ -42,10 +113,12 @@ let myName = localStorage.getItem('tnd_name') || '';
 let client = null, room = null, isHost = false;
 let S = null;                 // game state
 let imgs = {};                // imgId -> dataURL
-let pendingImg = null;        // {id,data} for the proof I'm uploading
+let pendingImg = null;        // proof image I picked but have not sent
+let rankPick = [];            // local ranking order while I build it
+let lastRoundId = null;
 let lastStateAt = 0;
 let joinTries = 0, joinTimer = null, hbTimer = null, watchTimer = null;
-let DRAFT = {};               // preserved text inputs across re-render
+let DRAFT = {};               // text kept across re-renders
 
 const T = (leaf) => `${NS}/${room}/${leaf}`;
 
@@ -59,11 +132,10 @@ function setConn(txt, cls){
 function connect(onReady){
   let i = 0;
   const tryOne = () => {
-    if(i >= BROKERS.length){ setConn('connect nahi ho paya — refresh karo','bad'); return; }
+    if(i >= BROKERS.length){ setConn('could not connect — refresh the page','bad'); return; }
     const url = BROKERS[i++];
     setConn('connecting…','');
-    let settled = false;
-    let c;
+    let settled = false, c;
     try{
       c = mqtt.connect(url, {
         clientId: 'tnd_' + myId.slice(0,8) + '_' + uid(5),
@@ -100,18 +172,13 @@ function pub(topic, payload, retain){
   try{ client.publish(topic, payload, { qos:0, retain: !!retain }); }catch(e){}
 }
 function sub(topic){ if(client) try{ client.subscribe(topic, {qos:0}); }catch(e){} }
-
-function act(o){
-  o.from = myId;
-  pub(T('act'), JSON.stringify(o), false);
-}
+function act(o){ o.from = myId; pub(T('act'), JSON.stringify(o), false); }
 
 function onMessage(topic, buf){
   const parts = topic.split('/');
   const leaf = parts[2];
   if(leaf === 'img'){
-    const id = parts[3];
-    const d = buf.toString();
+    const id = parts[3], d = buf.toString();
     if(d){ imgs[id] = d; render(); }
     return;
   }
@@ -148,8 +215,10 @@ function pByid(id){ return S.players.find(p => p.id === id); }
 function nameOf(id){ const p = pByid(id); return p ? p.name : '—'; }
 
 function newState(code){
-  return { v:1, code, hostId:myId, started:false, players:[], turnIdx:0, round:null, history:[], ts:Date.now() };
+  return { v:2, code, hostId:myId, started:false, players:[], turnIdx:0, round:null, history:[], ts:Date.now() };
 }
+
+const ACTOR_PHASES = ['answer','proof','choose','assign','nominate','ranking'];
 
 function applyAct(a){
   if(!S || !a || !a.t) return false;
@@ -160,7 +229,7 @@ function applyAct(a){
   case 'join': {
     const ex = S.players.find(p => p.id === a.from);
     if(ex){ const n = String(a.name||'').slice(0,14); if(n && n !== ex.name){ ex.name = n; return true; } return false; }
-    S.players.push({ id:a.from, name:String(a.name||'Player').slice(0,14), used:[] });
+    S.players.push({ id:a.from, name:String(a.name||'Player').slice(0,14), used:[], chicken:0 });
     return true;
   }
 
@@ -182,30 +251,29 @@ function applyAct(a){
   case 'pick': {
     if(!S.started || R) return false;
     const cur = S.players[S.turnIdx];
-    if(!cur || cur.id !== a.from) return false;
-    if(!CATS[a.cat]) return false;
-    if(cur.used.length >= 4) cur.used = [];
+    if(!cur || cur.id !== a.from || !CATS[a.cat]) return false;
+    if(cur.used.length >= CATKEYS.length) cur.used = [];
     if(cur.used.includes(a.cat)) return false;
     cur.used.push(a.cat);
-    S.round = { id: uid(6), type:a.cat, actorId:a.from, phase:'collect', subs:{}, picked:null };
+    S.round = { id: uid(6), type:a.cat, actorId:a.from, phase:'collect', subs:{}, picked:null, reax:{} };
     return true;
   }
 
   case 'submit': {
-    if(!R || R.phase !== 'collect' || a.from === R.actorId) return false;
-    if(!pByid(a.from)) return false;
+    if(!R || R.phase !== 'collect' || a.from === R.actorId || !pByid(a.from)) return false;
     const p = a.p || {};
-    if(R.type === 'truth' || R.type === 'dare'){
-      const q = String(p.q||'').trim().slice(0,300); if(!q) return false;
-      R.subs[a.from] = { q };
-    } else if(R.type === 'situation'){
+    if(R.type === 'situation'){
       const x = String(p.a||'').trim().slice(0,40), y = String(p.b||'').trim().slice(0,40);
       if(!x || !y) return false;
       R.subs[a.from] = { a:x, b:y };
-    } else {
+    } else if(R.type === 'blooper'){
       const ns = (p.names||[]).map(n => String(n||'').trim().slice(0,24));
       if(ns.length !== 5 || ns.some(n => !n)) return false;
       R.subs[a.from] = { names: ns };
+    } else {
+      const q = String(p.q||'').trim().slice(0,300);
+      if(!q) return false;
+      R.subs[a.from] = { q };
     }
     if(others().every(o => R.subs[o.id])) pickOne();
     return true;
@@ -224,14 +292,12 @@ function applyAct(a){
   }
 
   case 'proof': {
-    if(!R || R.phase !== 'proof' || a.from !== R.actorId) return false;
-    if(!a.imgId) return false;
+    if(!R || R.phase !== 'proof' || a.from !== R.actorId || !a.imgId) return false;
     R.imgId = a.imgId; R.phase = 'approve'; return true;
   }
 
   case 'approve': {
-    if(!R || R.phase !== 'approve') return false;
-    if(a.from === R.actorId) return false;
+    if(!R || R.phase !== 'approve' || a.from === R.actorId) return false;
     if(a.from !== R.picked.from && a.from !== S.hostId) return false;
     R.approvedBy = a.from; R.phase = 'reveal'; return true;
   }
@@ -248,10 +314,36 @@ function applyAct(a){
     if(!R || R.phase !== 'assign' || a.from !== R.actorId) return false;
     const m = a.map || {};
     const vals = SLOTS.map(s => m[s.k]);
-    if(vals.some(v => !v)) return false;
-    if(new Set(vals).size !== 5) return false;
+    if(vals.some(v => !v) || new Set(vals).size !== 5) return false;
     R.map = {}; SLOTS.forEach(s => R.map[s.k] = m[s.k]);
     R.phase = 'reveal'; return true;
+  }
+
+  case 'nominate': {
+    if(!R || R.phase !== 'nominate' || a.from !== R.actorId) return false;
+    if(!pByid(a.pid)) return false;
+    R.chosen = a.pid; R.phase = 'reveal'; return true;
+  }
+
+  case 'rank': {
+    if(!R || R.phase !== 'ranking' || a.from !== R.actorId) return false;
+    const o = a.order || [];
+    if(o.length !== S.players.length) return false;
+    if(new Set(o).size !== o.length) return false;
+    if(o.some(id => !pByid(id))) return false;
+    R.order = o; R.phase = 'reveal'; return true;
+  }
+
+  case 'chicken': {
+    if(!R || !ACTOR_PHASES.includes(R.phase) || a.from !== R.actorId) return false;
+    const p = pByid(a.from); if(p) p.chicken = (p.chicken||0) + 1;
+    R.chicken = true; R.phase = 'reveal'; return true;
+  }
+
+  case 'reax': {
+    if(!R || R.phase !== 'reveal' || !REAX.includes(a.e) || !pByid(a.from)) return false;
+    if(R.reax[a.from] === a.e) delete R.reax[a.from]; else R.reax[a.from] = a.e;
+    return true;
   }
 
   case 'next': {
@@ -271,20 +363,21 @@ function pickOne(){
   const ids = Object.keys(R.subs);
   const f = ids[Math.floor(Math.random() * ids.length)];
   R.picked = Object.assign({ from:f }, R.subs[f]);
-  R.phase = R.type === 'truth' ? 'answer'
-          : R.type === 'dare'  ? 'proof'
-          : R.type === 'situation' ? 'choose' : 'assign';
+  R.phase = { truth:'answer', dare:'proof', situation:'choose',
+              blooper:'assign', likely:'nominate', rank:'ranking' }[R.type];
 }
 
 function buildHistory(R){
-  const h = {
-    id:R.id, type:R.type, ts:Date.now(),
-    actor: nameOf(R.actorId), from: nameOf(R.picked.from)
-  };
+  const h = { id:R.id, type:R.type, ts:Date.now(),
+              actor:nameOf(R.actorId), from:nameOf(R.picked.from),
+              reax:Object.values(R.reax||{}) };
+  if(R.chicken){ h.chicken = true; h.q = R.picked.q || 'this turn'; return h; }
   if(R.type === 'truth'){ h.q = R.picked.q; h.a = R.answer; }
   if(R.type === 'dare'){ h.q = R.picked.q; h.imgId = R.imgId; h.ok = nameOf(R.approvedBy); }
   if(R.type === 'situation'){ h.saved = R.saved; h.burned = R.burned; }
-  if(R.type === 'blopper'){ h.map = R.map; }
+  if(R.type === 'blooper'){ h.map = R.map; }
+  if(R.type === 'likely'){ h.q = R.picked.q; h.chosen = nameOf(R.chosen); }
+  if(R.type === 'rank'){ h.q = R.picked.q; h.order = R.order.map(nameOf); }
   return h;
 }
 
@@ -297,8 +390,7 @@ function startHeartbeat(){
   clearInterval(watchTimer);
   watchTimer = setInterval(() => {
     if(isHost || !room) return;
-    const gone = lastStateAt && (Date.now() - lastStateAt > 75000);
-    if(gone) setConn('host offline lag raha hai','bad');
+    if(lastStateAt && Date.now() - lastStateAt > 75000) setConn('host looks offline','bad');
   }, 10000);
 }
 
@@ -306,18 +398,15 @@ function createRoom(){
   const n = readName(); if(!n) return;
   room = uid(5); isHost = true;
   S = newState(room);
-  S.players.push({ id:myId, name:n, used:[] });
-  connect(() => {
-    sub(T('act')); sub(T('img') + '/#');
-    pushState(); startHeartbeat();
-  });
+  S.players.push({ id:myId, name:n, used:[], chicken:0 });
+  connect(() => { sub(T('act')); sub(T('img') + '/#'); pushState(); startHeartbeat(); });
   show('lobby'); render();
 }
 
 function joinRoom(){
   const n = readName(); if(!n) return;
   const code = ($('#in-code').value || '').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5);
-  if(code.length !== 5){ $('#home-err').textContent = '5 letter ka code daalo'; return; }
+  if(code.length !== 5){ $('#home-err').textContent = 'Enter the 5 letter code'; return; }
   room = code; isHost = false; S = null; lastStateAt = 0;
   connect(() => {
     sub(T('state')); sub(T('img') + '/#');
@@ -328,7 +417,7 @@ function joinRoom(){
       act({ t:'join', name:n });
       if(++joinTries > 12){
         clearInterval(joinTimer); joinTimer = null;
-        if(!S) { show('home'); $('#home-err').textContent = 'Room nahi mila. Code check karo / host online hai?'; }
+        if(!S){ show('home'); $('#home-err').textContent = 'Room not found. Check the code, and make sure the host still has the game open.'; }
       }
     }, 1500);
     act({ t:'join', name:n });
@@ -341,16 +430,16 @@ function leaveRoom(){
   if(room) act({ t:'leave' });
   setTimeout(() => {
     try{ if(client) client.end(true); }catch(e){}
-    client = null; room = null; S = null; isHost = false; imgs = {}; pendingImg = null;
+    client = null; room = null; S = null; isHost = false;
+    imgs = {}; pendingImg = null; rankPick = []; lastRoundId = null;
     clearInterval(joinTimer); clearInterval(hbTimer); clearInterval(watchTimer);
-    setConn('connecting…','');
-    show('home');
+    setConn('connecting…',''); show('home');
   }, 200);
 }
 
 function readName(){
   const n = ($('#in-name').value || '').trim().slice(0,14);
-  if(!n){ $('#home-err').textContent = 'Naam daalo pehle'; return null; }
+  if(!n){ $('#home-err').textContent = 'Type your name first'; return null; }
   $('#home-err').textContent = '';
   myName = n; localStorage.setItem('tnd_name', n);
   return n;
@@ -367,9 +456,13 @@ function show(id){
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function avc(n){ let h=0; for(let i=0;i<n.length;i++) h=(h*31+n.charCodeAt(i))>>>0; return AVC[h%AVC.length]; }
 function av(n){ return `<div class="av" style="background:${avc(n)}">${esc((n||'?')[0].toUpperCase())}</div>`; }
+function spin(){ return `<div class="spin"><i></i><i></i><i></i></div>`; }
 
 function render(){
   if(!S) return;
+  if(S.round && S.round.id !== lastRoundId){ lastRoundId = S.round.id; rankPick = []; pendingImg = null; }
+  if(!S.round) lastRoundId = null;
+
   if(S.started){
     if($('#scr-history').classList.contains('active')){ renderHistory(); return; }
     if(!$('#scr-game').classList.contains('active')) show('game');
@@ -389,23 +482,21 @@ function renderLobby(){
       <div class="pname">${esc(p.name)}</div>
       ${p.id === S.hostId ? '<span class="pill host">host</span>' : ''}
       ${p.id === myId ? '<span class="pill me">you</span>' : ''}
-    </div>`).join('') || '<div class="hint">koi nahi aaya abhi…</div>';
+    </div>`).join('') || '<div class="hint">nobody here yet…</div>';
 
   const b = $('#btn-start');
   if(isHost){
     b.style.display = 'block';
     b.disabled = S.players.length < 2;
     b.textContent = S.players.length < 2 ? 'Waiting for players…' : 'Start Game';
-    $('#lobby-hint').textContent = 'Code share karo, sab join karein, phir start.';
+    $('#lobby-hint').textContent = 'Share the code, let everyone join, then start.';
   } else {
     b.style.display = 'none';
-    $('#lobby-hint').textContent = 'Host ke start karne ka wait karo…';
+    $('#lobby-hint').textContent = 'Waiting for the host to start…';
   }
 }
 
-function saveDrafts(){
-  $$('[data-d]').forEach(el => { DRAFT[el.getAttribute('data-d')] = el.value; });
-}
+function saveDrafts(){ $$('[data-d]').forEach(el => { DRAFT[el.getAttribute('data-d')] = el.value; }); }
 function loadDrafts(){
   $$('[data-d]').forEach(el => {
     const k = el.getAttribute('data-d');
@@ -416,9 +507,12 @@ function clearDrafts(){ DRAFT = {}; }
 
 function turnbar(){
   return `<div class="turnbar">` + S.players.map((p,i) => {
-    const on = S.started && i === S.turnIdx;
+    const on = S.started && i === S.turnIdx && !S.round;
+    const act = S.round && S.round.actorId === p.id;
     const dots = CATKEYS.map(c => `<i class="dot ${p.used.includes(c) ? CATS[c].key : 'u'}"></i>`).join('');
-    return `<div class="tchip ${on?'on':''}">${av(p.name)}<span>${esc(p.name)}</span><span class="tdots">${dots}</span></div>`;
+    return `<div class="tchip ${on||act?'on':''}">${av(p.name)}<span>${esc(p.name)}</span>
+      ${p.chicken ? `<span class="chk">🐔${p.chicken}</span>` : ''}
+      <span class="tdots">${dots}</span></div>`;
   }).join('') + `</div>`;
 }
 
@@ -428,6 +522,17 @@ function waitChips(R){
   ).join('') + `</div>`;
 }
 
+function reaxBar(R){
+  const mine = R.reax ? R.reax[myId] : null;
+  const counts = {};
+  Object.values(R.reax||{}).forEach(e => counts[e] = (counts[e]||0)+1);
+  return `<div class="reax">` + REAX.map(e =>
+    `<button class="rx ${mine===e?'on':''}" data-reax="${e}">${e}${counts[e]?`<b>${counts[e]}</b>`:''}</button>`
+  ).join('') + `</div>`;
+}
+
+function chickenBtn(){ return `<button class="btn text chicken" id="chicken">🐔 Chicken out (everyone will see)</button>`; }
+
 function renderGame(){
   saveDrafts();
   const R = S.round;
@@ -435,12 +540,14 @@ function renderGame(){
   const meActor = R ? R.actorId === myId : (cur && cur.id === myId);
   let h = turnbar();
 
+  /* ---------- choose a category ---------- */
   if(!R){
-    const used = cur ? (cur.used.length >= 4 ? [] : cur.used) : [];
+    const used = cur ? (cur.used.length >= CATKEYS.length ? [] : cur.used) : [];
+    const left = CATKEYS.length - used.length;
     h += `<div class="stage">
-      <div class="who">${meActor ? 'TUMHARI BAARI' : esc(cur ? cur.name : '') + ' KI BAARI'}</div>
-      <div class="title">${meActor ? 'Kya chunoge?' : 'Choose kar raha hai…'}</div>
-      <p class="sub">${used.length ? 'Is cycle me bache: ' + CATKEYS.filter(c=>!used.includes(c)).map(c=>CATS[c].nm).join(', ') : 'Saare 4 options khule hain'}</p>
+      <div class="who">${meActor ? 'YOUR TURN' : esc(cur ? cur.name : '') + "'S TURN"}</div>
+      <div class="title">${meActor ? 'What will you pick?' : 'Picking…'}</div>
+      <p class="sub">${left === CATKEYS.length ? 'All 6 are open' : `${left} of 6 left in this round`}</p>
     </div>
     <div class="cats">` + CATKEYS.map(c => {
       const u = used.includes(c);
@@ -453,18 +560,27 @@ function renderGame(){
 
   const C = CATS[R.type];
   h += `<div class="stage"><span class="badge ${R.type}">${C.nm}</span>
-    <div class="title">${meActor ? 'Tum' : esc(nameOf(R.actorId))}</div></div>`;
+    <div class="title">${meActor ? 'You' : esc(nameOf(R.actorId))}</div></div>`;
 
-  /* ---------- COLLECT ---------- */
+  /* ---------- collecting ---------- */
   if(R.phase === 'collect'){
+    const noun = R.type==='situation' ? 'two names' : R.type==='blooper' ? 'five names' : 'a question';
     if(meActor){
-      h += `<div class="card"><p class="sub" style="text-align:center">Baaki log ${R.type==='situation'?'naam':R.type==='blopper'?'5 naam':'sawaal'} daal rahe hain…</p>${waitChips(R)}${spin()}</div>`;
+      h += `<div class="card"><p class="sub" style="text-align:center">Everyone else is writing ${noun}…</p>${waitChips(R)}${spin()}</div>`;
     } else if(R.subs[myId]){
-      h += `<div class="card"><p class="sub" style="text-align:center">✓ Tumhara bhej diya. Baakiyon ka wait…</p>${waitChips(R)}
-        <button class="btn ghost" id="pick-now">Ab hi pick karo (bina wait kiye)</button></div>`;
+      h += `<div class="card"><p class="sub" style="text-align:center">✓ Sent. Waiting for the rest…</p>${waitChips(R)}
+        <button class="btn ghost" id="pick-now">Pick one now, don't wait</button></div>`;
     } else {
       h += `<div class="card">` + collectForm(R) + `</div>`;
     }
+    return paint(h);
+  }
+
+  /* ---------- chickened out ---------- */
+  if(R.chicken){
+    h += `<div class="card"><div class="chickbox">🐔<div>${esc(nameOf(R.actorId))} chickened out</div></div>
+      ${R.picked.q ? `<div class="qbox">${esc(R.picked.q)}<div class="qfrom">— from ${esc(nameOf(R.picked.from))}</div></div>` : ''}
+      ${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button></div>`;
     return paint(h);
   }
 
@@ -472,150 +588,199 @@ function renderGame(){
 
   /* ---------- TRUTH ---------- */
   if(R.type === 'truth'){
-    h += `<div class="card"><div class="qbox">${esc(P.q)}<div class="qfrom">— poocha ${esc(nameOf(P.from))} ne</div></div>`;
+    h += `<div class="card"><div class="qbox">${esc(P.q)}<div class="qfrom">— asked by ${esc(nameOf(P.from))}</div></div>`;
     if(R.phase === 'answer'){
-      if(meActor) h += `<label>Tumhara jawab</label><textarea data-d="ans" placeholder="sach sach likho…"></textarea>
-        <button class="btn primary" id="sub-answer">Submit Answer</button>`;
-      else h += `<p class="sub" style="text-align:center">${esc(nameOf(R.actorId))} jawab likh raha hai…</p>${spin()}`;
+      if(meActor) h += `<label>Your answer</label><textarea data-d="ans" placeholder="be honest…"></textarea>
+        <button class="btn primary" id="sub-answer">Submit Answer</button>${chickenBtn()}`;
+      else h += `<p class="sub" style="text-align:center">${esc(nameOf(R.actorId))} is typing an answer…</p>${spin()}`;
     } else {
       h += `<div class="abox">${esc(R.answer)}</div>
         <div class="qfrom" style="text-align:center">— ${esc(nameOf(R.actorId))}</div>
-        <button class="btn primary" id="next">Next Turn &rarr;</button>`;
+        ${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button>`;
     }
-    h += `</div>`;
-    return paint(h);
+    return paint(h + `</div>`);
   }
 
   /* ---------- DARE ---------- */
   if(R.type === 'dare'){
-    h += `<div class="card"><div class="qbox">${esc(P.q)}<div class="qfrom">— dare diya ${esc(nameOf(P.from))} ne</div></div>`;
+    h += `<div class="card"><div class="qbox">${esc(P.q)}<div class="qfrom">— dared by ${esc(nameOf(P.from))}</div></div>`;
     if(R.phase === 'proof'){
       if(meActor){
         h += `<input type="file" accept="image/*" id="f-proof" style="display:none">
-          <div class="upl ${pendingImg?'has':''}" id="upl-box">${pendingImg ? '✓ Photo ready — submit karo' : '📷 Proof photo daalo (zaroori hai)'}</div>
+          <div class="upl ${pendingImg?'has':''}" id="upl-box">${pendingImg ? '✓ Photo ready — now submit it' : '📷 Add a photo as proof (required)'}</div>
           ${pendingImg ? `<img class="proof" src="${pendingImg.data}" alt="proof">` : ''}
-          <button class="btn primary" id="sub-proof" ${pendingImg?'':'disabled'}>Submit Proof</button>`;
+          <button class="btn primary" id="sub-proof" ${pendingImg?'':'disabled'}>Submit Proof</button>${chickenBtn()}`;
       } else {
-        h += `<p class="sub" style="text-align:center">${esc(nameOf(R.actorId))} dare kar raha hai, proof ka wait…</p>${spin()}`;
+        h += `<p class="sub" style="text-align:center">${esc(nameOf(R.actorId))} is doing the dare. Waiting for proof…</p>${spin()}`;
       }
     } else {
       const im = imgs[R.imgId];
-      h += im ? `<img class="proof" src="${im}" alt="proof" data-zoom="1">`
-              : `<div class="upl">photo load ho rahi hai…</div>`;
+      h += im ? `<img class="proof" src="${im}" alt="proof" data-zoom="1">` : `<div class="upl">loading the photo…</div>`;
       if(R.phase === 'approve'){
         const canOk = !meActor && (myId === P.from || myId === S.hostId);
         h += canOk
           ? `<button class="btn ok" id="approve">✅ Dare completed</button>
-             <div class="hint">tumne dare diya tha — tum hi approve karoge</div>`
-          : `<p class="sub" style="text-align:center">${esc(nameOf(P.from))} ke approve karne ka wait…</p>${spin()}`;
+             <div class="hint">you gave this dare, so you decide</div>`
+          : `<p class="sub" style="text-align:center">Waiting for ${esc(nameOf(P.from))} to approve…</p>${spin()}`;
       } else {
-        h += `<div class="verdict">✅ Dare complete — approved by ${esc(nameOf(R.approvedBy))}</div>
-              <button class="btn primary" id="next">Next Turn &rarr;</button>`;
+        h += `<div class="verdict">✅ Done — approved by ${esc(nameOf(R.approvedBy))}</div>
+              ${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button>`;
       }
     }
-    h += `</div>`;
-    return paint(h);
+    return paint(h + `</div>`);
   }
 
   /* ---------- SITUATION ---------- */
   if(R.type === 'situation'){
-    h += `<div class="card"><p class="sub" style="text-align:center">Do me se sirf <b>ek</b> ko bacha sakte ho.</p>
-      <div class="qfrom" style="text-align:center">— situation di ${esc(nameOf(P.from))} ne</div>`;
+    h += `<div class="card"><p class="sub" style="text-align:center">You can save only <b>one</b> of them.</p>
+      <div class="qfrom" style="text-align:center">— situation by ${esc(nameOf(P.from))}</div>`;
     if(R.phase === 'choose'){
       if(meActor){
         h += `<div class="sit-pair">
-          <div class="sit-card" data-choose="a"><div class="nm">${esc(P.a)}</div><div class="hintt">BACHAO</div></div>
-          <div class="sit-card" data-choose="b"><div class="nm">${esc(P.b)}</div><div class="hintt">BACHAO</div></div></div>`;
+          <div class="sit-card" data-choose="a"><div class="nm">${esc(P.a)}</div><div class="hintt">SAVE</div></div>
+          <div class="sit-card" data-choose="b"><div class="nm">${esc(P.b)}</div><div class="hintt">SAVE</div></div></div>${chickenBtn()}`;
       } else {
         h += `<div class="sit-pair">
           <div class="sit-card"><div class="nm">${esc(P.a)}</div></div>
           <div class="sit-card"><div class="nm">${esc(P.b)}</div></div></div>
-          <p class="sub" style="text-align:center">${esc(nameOf(R.actorId))} decide kar raha hai…</p>${spin()}`;
+          <p class="sub" style="text-align:center">${esc(nameOf(R.actorId))} is deciding…</p>${spin()}`;
       }
     } else {
-      const aSaved = R.saved === P.a && R.burned !== P.a;
+      const aSaved = R.saved === P.a;
       h += `<div class="sit-pair">
         <div class="sit-card ${aSaved?'saved':'burn'}"><div class="nm">${esc(P.a)}</div><div class="fx">${aSaved?'🛟':'🔥'}</div></div>
         <div class="sit-card ${aSaved?'burn':'saved'}"><div class="nm">${esc(P.b)}</div><div class="fx">${aSaved?'🔥':'🛟'}</div></div></div>
-        <div class="verdict">🛟 <b>${esc(R.saved)}</b> bach gaya &nbsp;·&nbsp; 💀 <b>${esc(R.burned)}</b> jal gaya</div>
-        <button class="btn primary" id="next">Next Turn &rarr;</button>`;
+        <div class="verdict">🛟 <b>${esc(R.saved)}</b> saved &nbsp;·&nbsp; 💀 <b>${esc(R.burned)}</b> burned</div>
+        ${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button>`;
     }
-    h += `</div>`;
-    return paint(h);
+    return paint(h + `</div>`);
   }
 
-  /* ---------- BLOPPER ---------- */
-  if(R.type === 'blopper'){
-    h += `<div class="card"><div class="qfrom" style="text-align:center;margin:0 0 6px">— 5 naam diye ${esc(nameOf(P.from))} ne</div>`;
+  /* ---------- BLOOPER ---------- */
+  if(R.type === 'blooper'){
+    h += `<div class="card"><div class="qfrom" style="text-align:center;margin:0 0 6px">— five names from ${esc(nameOf(P.from))}</div>`;
     if(R.phase === 'assign'){
+      h += `<div class="namechips">${P.names.map(n=>`<span class="nchip">${esc(n)}</span>`).join('')}</div>`;
       if(meActor){
-        h += `<div class="namechips">${P.names.map(n=>`<span class="nchip">${esc(n)}</span>`).join('')}</div>`;
         h += SLOTS.map(s => `<div class="slot"><span class="si">${s.ico}</span><span class="sl">${s.nm}</span>
           <select data-slot="${s.k}" data-d="sl_${s.k}"><option value="">— choose —</option>
           ${P.names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></div>`).join('');
-        h += `<button class="btn primary" id="sub-assign">Lock karo</button>
-              <div class="hint">har naam sirf ek jagah</div>`;
+        h += `<button class="btn primary" id="sub-assign">Lock it in</button>
+              <div class="hint">each name goes in exactly one place</div>${chickenBtn()}`;
       } else {
-        h += `<div class="namechips">${P.names.map(n=>`<span class="nchip">${esc(n)}</span>`).join('')}</div>
-          <p class="sub" style="text-align:center">${esc(nameOf(R.actorId))} set kar raha hai…</p>${spin()}`;
+        h += `<p class="sub" style="text-align:center">${esc(nameOf(R.actorId))} is sorting them…</p>${spin()}`;
       }
     } else {
       h += SLOTS.map(s => `<div class="slot"><span class="si">${s.ico}</span><span class="sl">${s.nm}</span>
         <span class="sv">${esc(R.map[s.k])}</span></div>`).join('');
-      h += `<button class="btn primary" id="next">Next Turn &rarr;</button>`;
+      h += `${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button>`;
     }
-    h += `</div>`;
-    return paint(h);
+    return paint(h + `</div>`);
+  }
+
+  /* ---------- MOST LIKELY ---------- */
+  if(R.type === 'likely'){
+    h += `<div class="card"><div class="qbox">${esc(P.q)}<div class="qfrom">— written by ${esc(nameOf(P.from))}</div></div>`;
+    if(R.phase === 'nominate'){
+      if(meActor){
+        h += `<label>Point at one person</label><div class="nomlist">` + S.players.map(p =>
+          `<button class="nom" data-nom="${p.id}">${av(p.name)}<span>${esc(p.name)}</span>${p.id===myId?'<em>yourself</em>':''}</button>`).join('') + `</div>${chickenBtn()}`;
+      } else {
+        h += `<p class="sub" style="text-align:center">${esc(nameOf(R.actorId))} is choosing someone…</p>${spin()}`;
+      }
+    } else {
+      h += `<div class="bigpick">${av(nameOf(R.chosen))}<div class="bn">${esc(nameOf(R.chosen))}</div>
+        <div class="bs">${esc(nameOf(R.actorId))} says it's you 🫵</div></div>
+        ${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button>`;
+    }
+    return paint(h + `</div>`);
+  }
+
+  /* ---------- RANK IT ---------- */
+  if(R.type === 'rank'){
+    h += `<div class="card"><div class="qbox">${esc(P.q)}<div class="qfrom">— written by ${esc(nameOf(P.from))}</div></div>`;
+    if(R.phase === 'ranking'){
+      if(meActor){
+        h += `<label>Tap in order — first tap is number 1</label><div class="ranklist">` + S.players.map(p => {
+          const i = rankPick.indexOf(p.id);
+          return `<button class="rnk ${i>=0?'on':''}" data-rank="${p.id}">
+            <span class="pos">${i>=0 ? MEDALS[i]||(i+1) : '–'}</span>${av(p.name)}<span class="rn">${esc(p.name)}</span></button>`;
+        }).join('') + `</div>
+          <div class="btn-row">
+            <button class="btn ghost" id="rank-reset">Reset</button>
+            <button class="btn primary" id="sub-rank" ${rankPick.length===S.players.length?'':'disabled'}>Lock ranking</button>
+          </div>${chickenBtn()}`;
+      } else {
+        h += `<p class="sub" style="text-align:center">${esc(nameOf(R.actorId))} is ranking everyone…</p>${spin()}`;
+      }
+    } else {
+      h += `<div class="podium">` + R.order.map((id,i) =>
+        `<div class="prow podrow"><span class="pos">${MEDALS[i]||(i+1)}</span>${av(nameOf(id))}
+          <div class="pname">${esc(nameOf(id))}</div></div>`).join('') + `</div>
+        ${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button>`;
+    }
+    return paint(h + `</div>`);
   }
 }
 
 function collectForm(R){
   const who = esc(nameOf(R.actorId));
+  const sp = `<button class="btn ghost surprise" id="sfill">💡 Surprise me</button>`;
   if(R.type === 'truth')
-    return `<label>${who} ke liye Truth question</label>
-      <textarea data-d="q" placeholder="kuch aisa pucho jo batana mushkil ho…"></textarea>
-      <button class="btn primary" id="sub-collect">Bhejo</button>`;
+    return `<label>A truth question for ${who}</label>
+      <textarea data-d="q" placeholder="ask something they would rather not answer…"></textarea>
+      ${sp}<button class="btn primary" id="sub-collect">Send</button>`;
   if(R.type === 'dare')
-    return `<label>${who} ke liye Dare</label>
-      <textarea data-d="q" placeholder="aisa dare jiska photo proof ban sake…"></textarea>
-      <button class="btn primary" id="sub-collect">Bhejo</button>`;
+    return `<label>A dare for ${who}</label>
+      <textarea data-d="q" placeholder="something they can photograph as proof…"></textarea>
+      ${sp}<button class="btn primary" id="sub-collect">Send</button>`;
+  if(R.type === 'likely')
+    return `<label>Finish this for ${who} to answer</label>
+      <textarea data-d="q" placeholder="Most likely to…"></textarea>
+      ${sp}<button class="btn primary" id="sub-collect">Send</button>`;
+  if(R.type === 'rank')
+    return `<label>What should ${who} rank everyone on?</label>
+      <textarea data-d="q" placeholder="Rank everyone on who…"></textarea>
+      ${sp}<button class="btn primary" id="sub-collect">Send</button>`;
   if(R.type === 'situation')
-    return `<label>Do naam — ${who} inme se sirf ek ko bachayega</label>
+    return `<label>Two names — ${who} can save only one</label>
       <input type="text" data-d="a" maxlength="40" placeholder="Name 1">
       <input type="text" data-d="b" maxlength="40" placeholder="Name 2" style="margin-top:9px">
-      <button class="btn primary" id="sub-collect">Bhejo</button>`;
-  return `<label>5 naam — ${who} inhe dil / dimag / kutte ki shakl / friend / tatti pe set karega</label>` +
-    [0,1,2,3,4].map(i => `<input type="text" data-d="n${i}" maxlength="24" placeholder="Naam ${i+1}" style="margin-top:9px">`).join('') +
-    `<button class="btn primary" id="sub-collect">Bhejo</button>`;
+      ${sp}<button class="btn primary" id="sub-collect">Send</button>`;
+  return `<label>Five names — ${who} will put them on Heart, Brain, Dog Face, Friend and Poop</label>` +
+    [0,1,2,3,4].map(i => `<input type="text" data-d="n${i}" maxlength="24" placeholder="Name ${i+1}" style="margin-top:9px">`).join('') +
+    `${sp}<button class="btn primary" id="sub-collect">Send</button>`;
 }
 
-function spin(){ return `<div class="spin"><i></i><i></i><i></i></div>`; }
-
-function paint(html){
-  $('#game-body').innerHTML = html;
-  loadDrafts();
-}
+function paint(html){ $('#game-body').innerHTML = html; loadDrafts(); }
 
 /* ---------------- history ---------------- */
 function renderHistory(){
   const H = (S && S.history) || [];
-  if(!H.length){ $('#hist-body').innerHTML = `<div class="empty">Abhi kuch nahi hua.<br>Khelo phir yahan sab dikhega.</div>`; return; }
+  if(!H.length){ $('#hist-body').innerHTML = `<div class="empty">Nothing yet.<br>Play a few turns and it all shows up here.</div>`; return; }
   $('#hist-body').innerHTML = H.map(h => {
     let body = '';
-    if(h.type === 'truth')
+    if(h.chicken)
+      body = `<div class="hq">🐔 chickened out of: ${esc(h.q)}</div>`;
+    else if(h.type === 'truth')
       body = `<div class="hq">${esc(h.q)}</div><div class="ha">${esc(h.a)}</div>`;
     else if(h.type === 'dare')
       body = `<div class="hq">${esc(h.q)}</div>` +
-             (imgs[h.imgId] ? `<img class="proof" src="${imgs[h.imgId]}" data-zoom="1" alt="proof">` : `<div class="ha">photo load nahi hui</div>`) +
+             (imgs[h.imgId] ? `<img class="proof" src="${imgs[h.imgId]}" data-zoom="1" alt="proof">` : `<div class="ha">photo not loaded</div>`) +
              `<div class="ha">✅ approved by ${esc(h.ok)}</div>`;
     else if(h.type === 'situation')
-      body = `<div class="hq">🛟 ${esc(h.saved)} bacha &nbsp;·&nbsp; 💀 ${esc(h.burned)} gaya</div>`;
-    else
+      body = `<div class="hq">🛟 ${esc(h.saved)} saved &nbsp;·&nbsp; 💀 ${esc(h.burned)} burned</div>`;
+    else if(h.type === 'blooper')
       body = `<div class="hmap">${SLOTS.map(s=>`<span>${s.ico} ${esc(h.map[s.k])}</span>`).join('')}</div>`;
+    else if(h.type === 'likely')
+      body = `<div class="hq">${esc(h.q)}</div><div class="ha">🫵 ${esc(h.chosen)}</div>`;
+    else
+      body = `<div class="hq">${esc(h.q)}</div><div class="hmap">${h.order.map((n,i)=>`<span>${MEDALS[i]||(i+1)} ${esc(n)}</span>`).join('')}</div>`;
+    const rx = (h.reax||[]).length ? `<div class="hrx">${h.reax.join(' ')}</div>` : '';
     return `<div class="hitem"><div class="hhead">
       <span class="badge ${h.type}">${CATS[h.type].nm}</span>
       <span class="hn">${esc(h.actor)}</span>
-      <span class="ht">by ${esc(h.from)}</span></div>${body}</div>`;
+      <span class="ht">by ${esc(h.from)}</span></div>${body}${rx}</div>`;
   }).join('');
 }
 
@@ -648,14 +813,12 @@ function compress(file, cb){
    EVENTS
    ============================================================ */
 $('#in-name').value = myName;
-
 $('#btn-create').onclick = createRoom;
 $('#btn-join').onclick = joinRoom;
 $('#btn-leave').onclick = leaveRoom;
 $('#btn-leave2').onclick = leaveRoom;
 $('#btn-copy').onclick = () => {
-  const t = S ? S.code : '';
-  navigator.clipboard && navigator.clipboard.writeText(t);
+  navigator.clipboard && navigator.clipboard.writeText(S ? S.code : '');
   $('#btn-copy').textContent = 'Copied'; setTimeout(()=>$('#btn-copy').textContent='Copy', 1200);
 };
 $('#btn-start').onclick = () => act({ t:'start' });
@@ -663,6 +826,18 @@ $('#btn-hist').onclick = () => { show('history'); renderHistory(); };
 $('#btn-back').onclick = () => { show('game'); render(); };
 $('#in-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''); });
 $('#lightbox').onclick = () => $('#lightbox').classList.remove('on');
+
+function surpriseFill(type){
+  if(type === 'situation'){
+    const [a,b] = pick(BANK.situation);
+    $('[data-d="a"]').value = a; $('[data-d="b"]').value = b;
+  } else if(type === 'blooper'){
+    pick(BANK.blooper).forEach((n,i) => { $(`[data-d="n${i}"]`).value = n; });
+  } else {
+    $('[data-d="q"]').value = pick(BANK[type]);
+  }
+  saveDrafts();
+}
 
 document.addEventListener('click', e => {
   const z = e.target.closest('[data-zoom]');
@@ -674,34 +849,49 @@ document.addEventListener('click', e => {
   const ch = e.target.closest('[data-choose]');
   if(ch){ act({ t:'choose', pick: ch.getAttribute('data-choose') }); return; }
 
+  const nm = e.target.closest('[data-nom]');
+  if(nm){ act({ t:'nominate', pid: nm.getAttribute('data-nom') }); return; }
+
+  const rk = e.target.closest('[data-rank]');
+  if(rk){
+    const id = rk.getAttribute('data-rank');
+    const at = rankPick.indexOf(id);
+    if(at >= 0) rankPick.splice(at, 1); else rankPick.push(id);
+    render(); return;
+  }
+
+  const rx = e.target.closest('[data-reax]');
+  if(rx){ act({ t:'reax', e: rx.getAttribute('data-reax') }); return; }
+
   const id = e.target.id;
   if(!id) return;
   const R = S && S.round;
 
+  if(id === 'sfill' && R){ surpriseFill(R.type); return; }
+
   if(id === 'sub-collect' && R){
     let p;
-    if(R.type === 'truth' || R.type === 'dare'){
-      const q = ($('[data-d="q"]').value||'').trim();
-      if(!q) return flash('kuch to likho');
-      p = { q };
-    } else if(R.type === 'situation'){
+    if(R.type === 'situation'){
       const a = ($('[data-d="a"]').value||'').trim(), b = ($('[data-d="b"]').value||'').trim();
-      if(!a || !b) return flash('dono naam daalo');
+      if(!a || !b) return flash('fill in both names');
       p = { a, b };
-    } else {
+    } else if(R.type === 'blooper'){
       const names = [0,1,2,3,4].map(i => ($(`[data-d="n${i}"]`).value||'').trim());
-      if(names.some(n => !n)) return flash('paanchon naam daalo');
+      if(names.some(n => !n)) return flash('fill in all five names');
       p = { names };
+    } else {
+      const q = ($('[data-d="q"]').value||'').trim();
+      if(!q) return flash('write something first');
+      p = { q };
     }
-    clearDrafts(); act({ t:'submit', p });
-    return;
+    clearDrafts(); act({ t:'submit', p }); return;
   }
 
   if(id === 'pick-now'){ act({ t:'picknow' }); return; }
 
   if(id === 'sub-answer'){
     const t = ($('[data-d="ans"]').value||'').trim();
-    if(!t) return flash('jawab likho');
+    if(!t) return flash('write an answer');
     clearDrafts(); act({ t:'answer', text:t }); return;
   }
 
@@ -721,11 +911,22 @@ document.addEventListener('click', e => {
     const map = {};
     for(const s of SLOTS){
       const v = $(`[data-slot="${s.k}"]`).value;
-      if(!v) return flash('saare 5 bharo');
+      if(!v) return flash('fill in all five');
       map[s.k] = v;
     }
-    if(new Set(Object.values(map)).size !== 5) return flash('har naam alag jagah par');
+    if(new Set(Object.values(map)).size !== 5) return flash('each name in a different place');
     clearDrafts(); act({ t:'assign', map }); return;
+  }
+
+  if(id === 'rank-reset'){ rankPick = []; render(); return; }
+  if(id === 'sub-rank'){
+    if(rankPick.length !== S.players.length) return flash('rank everyone first');
+    act({ t:'rank', order: rankPick.slice() }); return;
+  }
+
+  if(id === 'chicken'){
+    if(confirm('Chicken out? Everyone will see it, and it stays in the history.')) act({ t:'chicken' });
+    return;
   }
 
   if(id === 'next'){ clearDrafts(); pendingImg = null; act({ t:'next' }); return; }
@@ -733,9 +934,9 @@ document.addEventListener('click', e => {
 
 document.addEventListener('change', e => {
   if(e.target.id === 'f-proof' && e.target.files && e.target.files[0]){
-    const box = $('#upl-box'); if(box) box.textContent = 'photo ready kar rahe hain…';
+    const box = $('#upl-box'); if(box) box.textContent = 'preparing the photo…';
     compress(e.target.files[0], d => {
-      if(!d) { flash('photo nahi khuli'); return; }
+      if(!d){ flash('could not read that photo'); return; }
       pendingImg = { id: uid(8), data: d };
       render();
     });
@@ -744,9 +945,6 @@ document.addEventListener('change', e => {
 
 function flash(msg){ setConn(msg,'bad'); setTimeout(()=>setConn('connected','ok'), 1800); }
 
-/* keep the lobby/game screen alive on tab wake */
-document.addEventListener('visibilitychange', () => {
-  if(!document.hidden && isHost && S) pushState();
-});
+document.addEventListener('visibilitychange', () => { if(!document.hidden && isHost && S) pushState(); });
 
 show('home');

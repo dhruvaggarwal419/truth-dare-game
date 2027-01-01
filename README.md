@@ -1,49 +1,72 @@
 # 🔥 Truth & Dare
 
-Ek chhota sa online Truth & Dare game — **koi login nahi, koi server nahi**.
-Ek banda Create Team karta hai, code milta hai, baaki log code daal ke join kar lete hain.
+A small online Truth & Dare game for a group of friends. **No login, no sign up, no server.**
+One person creates a team, gets a 5 letter code, and everyone else joins with that code.
 
-👉 **Khelo:** https://dhruvaggarwal419.github.io/truth-dare-game/
+👉 **Play:** https://dhruvaggarwal419.github.io/truth-dare-game/
 
-## Kaise khelein
+## How to play
 
-1. Sab log link kholo, naam daalo.
-2. Ek banda **Create Team** — 5 letter ka code aayega.
-3. Baaki sab wahi code daal ke **Join Team**.
-4. Host **Start Game** dabaye. Bas.
+1. Everyone opens the link and types a name.
+2. One person taps **Create Team** — a 5 letter code appears.
+3. Everyone else types that code and taps **Join Team**.
+4. The host taps **Start Game**. That's it.
 
-Phone pe saath me call laga lo, maza double.
+Get on a call together while you play. It is much better with voices.
 
-## 4 options
+## The six modes
 
-| | Kya hota hai |
+| | What happens |
 |---|---|
-| 💬 **Truth** | Baaki sab ek-ek sawaal likhte hain → game random ek chunta hai → jiski baari hai wo jawab type karta hai. Sabko dikh jaata hai. |
-| 🔥 **Dare** | Baaki sab dare likhte hain → ek random chunta hai → dare karne wala **photo proof** daalta hai (zaroori hai) → jisne dare diya tha wahi "Dare completed" pe click karega, tab hi aage badhega. |
-| ⚖️ **Situation** | Baaki sab **do-do naam** likhte hain → ek jodi chuni jaati hai → jiski baari hai wo sirf **ek** ko bacha sakta hai. Doosra jal jaata hai 🔥 (animation ke saath). |
-| 🎭 **Blopper** | Baaki sab **paanch-paanch naam** likhte hain → ek set chuna jaata hai → jiski baari hai wo har naam ko ek slot pe rakhta hai: ❤️ दिल, 🧠 दिमाग, 🐶 कुत्ते की शक्ल, 🤝 फ्रेंड, 💩 टट्टी. |
+| 💬 **Truth** | Everyone else writes a question. The game picks one at random. Whoever's turn it is types an answer. The question, the answer and who asked are shown to all. |
+| 🔥 **Dare** | Everyone else writes a dare. One is picked at random. The player has to do it and upload a **photo as proof** — the game will not move on without it. Then the person who gave that dare taps "Dare completed". |
+| ⚖️ **Situation** | Everyone else writes **two names**. One pair is picked. The player can save only **one** of them. The other one burns 🔥, with an animation. |
+| 🎭 **Blooper** | Everyone else writes **five names**. One set is picked. The player puts each name on a slot: ❤️ Heart, 🧠 Brain, 🐶 Dog Face, 🤝 Friend, 💩 Poop. |
+| 🫵 **Most Likely** | Everyone else writes a "Most likely to…" line. One is picked. The player points at one actual person in the team — including themselves. |
+| 🪜 **Rank It** | Everyone else writes something to rank people on. The player then ranks the whole team 🥇🥈🥉, nobody is safe. |
 
-**Rule:** ek cycle me chaaron alag-alag use karne padenge (kisi bhi order me). Truth le liya to agli baari sirf Dare / Situation / Blopper. Chaaron khatam → sab dobara khul jaate hain.
+**Turn rule:** in one round you must use all six, in any order. Pick Truth and it greys out until
+you have used the other five. Once all six are gone, they all open again. The six dots under each
+player's name show what they have used.
 
-Poori **history** save rehti hai — sawaal, jawab, kisne pucha, dare ki photo, sab. Upar **History** button me.
+## Extras
+
+- 💡 **Surprise me** — stuck for an idea? One tap fills in a ready-made prompt for that mode.
+- 🐔 **Chicken out** — you can refuse. It is announced to everyone and a chicken counter sits next
+  to your name forever.
+- 😂🔥💀👏😳 **Reactions** — everyone can react live to any reveal, and the reactions are saved.
+- 📜 **History** — every question, answer, dare photo, burn, ranking and reaction is kept. Top left button.
+- ⏭️ **Don't wait** — if someone is slow to submit, anyone else can tap *"Pick one now, don't wait"*.
 
 ## Technical
 
-- Plain HTML + CSS + JS. Koi build nahi, koi backend nahi, koi database nahi.
-- Realtime sync **MQTT over WebSocket** se, public brokers pe (EMQX → HiveMQ → Mosquitto, ek fail ho to agla).
-- Jisne room banaya wo **host** hai: usi ke browser me game state rehti hai aur `retained` message ke through sabko broadcast hoti hai. Baaki log sirf actions bhejte hain.
-- Dare ki photo browser me hi compress hoti hai (~900px JPEG) aur alag topic pe retained jaati hai.
-- Dark theme, phone + laptop dono pe fit.
+- Plain HTML, CSS and JS. No build step, no backend, no database.
+- Realtime sync runs over **MQTT on WebSockets** using public brokers
+  (EMQX → HiveMQ → Mosquitto; if one fails it moves to the next).
+- Whoever created the room is the **host**. The game state lives in that browser and is broadcast
+  as a `retained` message. Everyone else only sends actions, which the host validates and applies.
+- Dare photos are compressed in the browser (about 900px JPEG) and published on a separate
+  retained topic, so the state message stays small.
+- Dark theme, fits both phone and laptop.
 
-### Dhyan rakhne ki baatein
+### Things to know
 
-- **Host ka tab khula rehna chahiye.** Host band karega to game ruk jaayega (baakiyon ko aakhri state dikhti rahegi).
-- Public broker hai — room code hi security hai. Kuch bhi sach me private mat likhna.
-- Koi submit karne me late kar raha ho to baaki koi bhi *"Ab hi pick karo"* daba sakta hai.
+- **The host's tab has to stay open.** If the host closes it the game stops (everyone else keeps
+  seeing the last state).
+- It runs on a public broker, so the room code is the only thing keeping it private.
+  Don't put anything genuinely private in there.
 
-### Local pe chalana
+### Run it locally
 
 ```bash
 python3 -m http.server 8777
-# kholo http://localhost:8777
+# open http://localhost:8777
+```
+
+### Tests
+
+The game rules live in one reducer (`applyAct` in `app.js`). To check them without a browser:
+
+```bash
+node test/reducer.test.js
 ```
