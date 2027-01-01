@@ -43,7 +43,9 @@ each player's name show what they have used. Anonymous counts as Anonymous, whic
 - 🔊 **Sound and animation** — suspense reels, confetti, a fire sound when a name burns, a drumroll
   before vote results. All generated in the browser, no audio files. Mute button in the top bar.
 - 📜 **History** — every question, answer, dare photo, burn, vote and word is kept. Top left button.
-- ⏭️ **Don't wait** — if someone is slow, anyone else can tap *"Pick one now, don't wait"*.
+- ⏳ **Nothing opens early** — questions, words and vote results only open once **everyone**
+  has answered. If someone really is away, a skip button appears after 30 seconds, asks you to
+  confirm, and the result is then clearly marked as opened early with the missing names.
 - 🔄 **Refresh is safe** — close the tab, reload, lose signal, whatever. Open the link again and you
   drop straight back into the same room, same turn. The host can refresh too.
 

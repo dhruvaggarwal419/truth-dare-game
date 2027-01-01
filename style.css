@@ -446,3 +446,12 @@ body.shake{animation:shk .6s cubic-bezier(.36,.07,.19,.97)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important}
 }
+
+/* ============ early-skip safety ============ */
+.btn.warn{border-color:#5c3a18;background:#1f1610;color:#ffc093;font-size:13.5px}
+.btn.warn:hover{background:#2a1c12;color:#ffd0ad}
+.earlynote{
+  background:#2a1d10;border:1px solid #4a3318;color:#ffc093;
+  border-radius:12px;padding:10px 13px;margin:14px 0 2px;font-size:13px;text-align:center;
+}
+.hint b{color:var(--tx2)}

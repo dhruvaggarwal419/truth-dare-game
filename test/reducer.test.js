@@ -82,8 +82,11 @@ ok(A.S.turnIdx===0, 'cycled back to Host');
 ok(!A.applyAct({t:'pick', from:'H', cat:'truth'}), 'truth blocked this cycle');
 A.applyAct({t:'pick', from:'H', cat:'dare'});
 A.applyAct({t:'submit', from:'B', p:{q:'Pushups karo'}});
+ok(!A.applyAct({t:'picknow', from:'B'}), 'cannot skip the waiting in the first 30s');
+A.S.round.phaseAt = Date.now() - 31000;
 A.applyAct({t:'picknow', from:'B'});
-ok(A.S.round.phase==='proof', 'picknow works with 1 submission');
+ok(A.S.round.phase==='proof', 'after 30s the waiting can be skipped');
+ok(A.S.round.early === true && A.S.round.missed.join()==='Cara', 'who was skipped is recorded');
 ok(!A.applyAct({t:'approve', from:'B'}), 'cannot approve before proof');
 A.applyAct({t:'proof', from:'H', imgId:'IMG1'});
 ok(A.S.round.phase==='approve', 'proof -> approve');
@@ -129,6 +132,7 @@ ok(!A.applyAct({t:'submit', from:'B', p:{w:'self'}}), 'the person being describe
 A.applyAct({t:'submit', from:'C', p:{w:'  Chaotic  '}});
 ok(A.S.round.subs['C'].w === 'Chaotic', 'the word is trimmed');
 ok(A.S.round.phase === 'collect', 'still waiting for the last person');
+ok(!A.applyAct({t:'picknow', from:'C'}), 'one word cannot be cut short early either');
 A.applyAct({t:'submit', from:'H', p:{w:'loud and messy'}});
 ok(A.S.round.subs['H'].w === 'loud', 'only the first word is kept');
 ok(A.S.round.phase === 'reveal', 'one word goes straight to the reveal, no random pick');
@@ -162,8 +166,22 @@ A.S.round.type='likely'; A.S.round.phase='vote'; A.S.round.picked={from:'B',q:'x
 A.applyAct({t:'vote', from:'B', pid:'H'});
 A.applyAct({t:'vote', from:'B', pid:'C'});
 ok(A.S.round.votes['B']==='C' && Object.keys(A.S.round.votes).length===1, 'a vote can be changed, not doubled');
-ok(A.applyAct({t:'revealnow', from:'H'}), 'anyone can open the results early');
-ok(A.S.round.phase==='reveal', 'results opened early');
+ok(!A.applyAct({t:'revealnow', from:'H'}), 'RESULTS CANNOT OPEN ON ONE VOTE (the reported bug)');
+ok(A.S.round.phase==='vote', 'still collecting votes');
+A.S.round.phaseAt = Date.now() - 31000;
+ok(A.applyAct({t:'revealnow', from:'H'}), 'after 30s the results can be forced open');
+ok(A.S.round.phase==='reveal' && A.S.round.early===true, 'results opened early, and marked as early');
+ok(A.S.round.missed.sort().join()==='Cara,Host', 'names the people who never voted');
+
+// and when everyone HAS voted, there is nothing to force
+A.S.round = null; A.S.turnIdx = 1; A.S.players.forEach(p => p.used = []);
+A.applyAct({t:'pick', from:'C', cat:'anonymous'});
+A.S.round.type='likely'; A.S.round.phase='vote'; A.S.round.picked={from:'B',q:'x'};
+A.S.round.votes={}; A.S.round.phaseAt = Date.now() - 60000;
+A.applyAct({t:'vote', from:'B', pid:'H'});
+A.applyAct({t:'vote', from:'C', pid:'H'});
+A.applyAct({t:'vote', from:'H', pid:'H'});
+ok(A.S.round.phase==='reveal' && !A.S.round.early, 'a full vote is never marked early');
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');
 process.exit(fails?1:0);

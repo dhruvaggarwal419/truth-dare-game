@@ -235,6 +235,19 @@ function newState(code){
 }
 
 function applyAct(a){
+  const rid0 = S && S.round ? S.round.id : null;
+  const ph0  = S && S.round ? S.round.phase : null;
+  const r = applyAct0(a);
+  const R2 = S && S.round;
+  if(R2 && (R2.id !== rid0 || R2.phase !== ph0)) R2.phaseAt = Date.now();
+  return r;
+}
+
+/* how long everyone must be given before anyone can cut the waiting short */
+const WAIT_MS = 30000;
+function waitedLongEnough(R){ return !!R.phaseAt && (Date.now() - R.phaseAt) >= WAIT_MS - 2000; }
+
+function applyAct0(a){
   if(!S || !a || !a.t) return false;
   const R = S.round;
 
@@ -302,6 +315,10 @@ function applyAct(a){
   case 'picknow': {
     if(!R || R.phase !== 'collect' || a.from === R.actorId) return false;
     if(!Object.keys(R.subs).length) return false;
+    if(others().every(o => R.subs[o.id])) return false;
+    if(!waitedLongEnough(R)) return false;
+    R.early = true;
+    R.missed = others().filter(o => !R.subs[o.id]).map(o => o.name);
     closeCollect(); return true;
   }
 
@@ -351,6 +368,10 @@ function applyAct(a){
   case 'revealnow': {
     if(!R || R.phase !== 'vote') return false;
     if(!Object.keys(R.votes).length) return false;
+    if(S.players.every(p => R.votes[p.id])) return false;
+    if(!waitedLongEnough(R)) return false;
+    R.early = true;
+    R.missed = S.players.filter(p => !R.votes[p.id]).map(p => p.name);
     R.phase = 'reveal'; return true;
   }
 
@@ -407,6 +428,7 @@ function buildHistory(R){
   if(R.type === 'situation'){ h.saved = R.saved; h.burned = R.burned; }
   if(R.type === 'blooper'){ h.map = R.map; }
   if(R.type === 'likely'){ h.q = R.picked.q; h.tally = tally(R).map(t => ({ name:t.name, n:t.n })); }
+  if(R.early){ h.early = true; h.missed = R.missed || []; }
   return h;
 }
 
@@ -502,7 +524,7 @@ function leaveRoom(){
     imgs = {}; pendingImg = null; lastRoundId = null;
     reelDone = {}; reelActive = null; anonDone = {}; anonActive = null; diceSpin = false;
     clearInterval(joinTimer); clearInterval(hbTimer); clearInterval(watchTimer);
-    clearInterval(reelTimer); clearInterval(diceTimer); clearInterval(anonTimer);
+    clearInterval(reelTimer); clearInterval(diceTimer); clearInterval(anonTimer); nag(false);
     setConn('connecting…',''); show('home');
   }, 200);
 }
@@ -732,6 +754,33 @@ function turnbar(){
   }).join('') + `</div>`;
 }
 
+let nagTimer = null;
+function nag(on){
+  if(nagTimer){ clearInterval(nagTimer); nagTimer = null; }
+  if(on) nagTimer = setInterval(() => { if(S && S.round) render(); }, 1000);
+}
+function secsLeft(R){
+  if(!R.phaseAt) return Math.ceil(WAIT_MS/1000);
+  return Math.max(0, Math.ceil((WAIT_MS - (Date.now() - R.phaseAt)) / 1000));
+}
+function earlyNote(R, verb){
+  if(!R.early || !(R.missed||[]).length) return '';
+  return `<div class="earlynote">⚠️ Opened early — ${esc(R.missed.join(', '))} ${R.missed.length>1?'did':'did'} not ${verb}</div>`;
+}
+/* the shared "still waiting" footer: no skip button until everyone has had WAIT_MS */
+function waitFooter(R, missing, btnId, btnLabel){
+  if(!missing.length) return '';
+  const left = secsLeft(R);
+  if(left > 0){
+    nag(true);
+    return `<div class="hint">waiting for <b>${esc(missing.join(', '))}</b><br>
+      nothing opens until everyone is in · skip available in ${left}s</div>`;
+  }
+  nag(false);
+  return `<button class="btn ghost warn" id="${btnId}">${btnLabel}</button>
+    <div class="hint">${esc(missing.join(', '))} still haven't answered</div>`;
+}
+
 function waitChips(R){
   return `<div class="waitlist">` + others().map(o =>
     `<div class="wchip ${R.subs[o.id]?'done':''}">${R.subs[o.id]?'✓':'…'} ${esc(o.name)}</div>`
@@ -828,7 +877,7 @@ function renderGame(){
     }).join('') + `</div>`;
     if(meActor) h += `<button class="btn dice" id="dice">🎲 Can't decide? Let fate pick</button>`;
     else h += spin();
-    return paint(h);
+    return paintQ(h);
   }
 
   const C = CATS[R.type];
@@ -842,9 +891,11 @@ function renderGame(){
     if(meActor){
       h += `<div class="card"><p class="sub" style="text-align:center">Everyone else is writing ${noun}…</p>${waitChips(R)}${spin()}</div>`;
     } else if(R.subs[myId]){
+      const missing = others().filter(o => !R.subs[o.id]).map(o => o.name);
       h += `<div class="card"><p class="sub" style="text-align:center">✓ Sent. Waiting for the rest…</p>${waitChips(R)}
-        <button class="btn ghost" id="pick-now">${R.type==='oneword' ? 'Show the words now' : "Pick one now, don't wait"}</button></div>`;
+        ${waitFooter(R, missing, 'pick-now', R.type==='oneword' ? 'Show the words without them' : 'Go ahead without them')}</div>`;
     } else {
+      nag(false);
       h += `<div class="card">` + collectForm(R) + `</div>`;
     }
     return paint(h);
@@ -929,7 +980,7 @@ function renderGame(){
       <div class="words">` + (R.words||[]).map((w,i) =>
         `<span class="wordchip" style="animation-delay:${i*0.14}s">${esc(w)}</span>`).join('') + `</div>
       <div class="hint">anonymous — no names attached</div>
-      ${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button>`;
+      ${earlyNote(R,'send a word')}${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button>`;
     return paint(h + `</div>`);
   }
 
@@ -945,8 +996,9 @@ function renderGame(){
             ${mine===p.id?'<em>your vote</em>':p.id===myId?'<em>yourself</em>':''}</button>`).join('') + `</div>
         <div class="waitlist">` + S.players.map(p =>
           `<div class="wchip ${R.votes[p.id]?'done':''}">${R.votes[p.id]?'✓':'…'} ${esc(p.name)}</div>`).join('') + `</div>
-        <div class="hint">${done} of ${S.players.length} voted · nobody sees your vote until the results</div>
-        ${done ? `<button class="btn ghost" id="reveal-now">Show results now</button>` : ''}`;
+        <div class="hint">${done} of ${S.players.length} voted · nobody sees any vote until everyone is in</div>
+        ${mine ? waitFooter(R, S.players.filter(p => !R.votes[p.id]).map(p => p.name),
+                            'reveal-now', 'Show results without them') : ''}`;
     } else {
       const t = tally(R), top = t.length ? t[0].n : 0;
       h += `<div class="votes">` + t.map(x => `
@@ -955,7 +1007,7 @@ function renderGame(){
           <div class="vbarw"><div class="vbar" style="width:${top ? Math.round(x.n/top*100) : 0}%"></div></div>
           <div class="vc">${x.n}</div>
         </div>`).join('') + `</div>
-        ${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button>`;
+        ${earlyNote(R,'vote')}${reaxBar(R)}<button class="btn primary" id="next">Next Turn &rarr;</button>`;
     }
     return paint(h + `</div>`);
   }
@@ -1013,6 +1065,7 @@ function collectForm(R){
 }
 
 function paint(html){ $('#game-body').innerHTML = html; loadDrafts(); }
+function paintQ(html){ nag(false); return paint(html); }
 
 /* ---------------- history ---------------- */
 function renderHistory(){
@@ -1184,8 +1237,18 @@ document.addEventListener('click', e => {
     clearDrafts(); act({ t:'submit', p }); return;
   }
 
-  if(id === 'pick-now'){ act({ t:'picknow' }); return; }
-  if(id === 'reveal-now'){ act({ t:'revealnow' }); return; }
+  if(id === 'pick-now'){
+    const miss = others().filter(o => !R.subs[o.id]).map(o => o.name);
+    if(!miss.length) return;
+    if(confirm(miss.join(' and ') + " haven't answered yet.\n\nGo ahead without them?")) act({ t:'picknow' });
+    return;
+  }
+  if(id === 'reveal-now'){
+    const miss = S.players.filter(p => !R.votes[p.id]).map(p => p.name);
+    if(!miss.length) return;
+    if(confirm(miss.join(' and ') + " haven't voted yet.\n\nShow the results anyway? This ends the voting for everyone.")) act({ t:'revealnow' });
+    return;
+  }
 
   if(id === 'sub-answer'){
     const t = ($('[data-d="ans"]').value||'').trim();
