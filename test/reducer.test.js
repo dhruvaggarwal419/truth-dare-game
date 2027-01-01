@@ -17,10 +17,11 @@ global.navigator = {};
 global.mqtt = { connect: () => ({ on(){}, publish(){}, subscribe(){}, end(){} }) };
 global.FileReader = function(){}; global.Image = function(){};
 
-eval(body + '\nglobal.__api = { applyAct, newState, get S(){return S}, set S(v){S=v}, SLOTS, CATKEYS, REAX };');
+eval(body + '\nglobal.__api = { applyAct, newState, get S(){return S}, set S(v){S=v}, SLOTS, CATKEYS, REAX, ANON, tally };');
 const A = global.__api;
 
 let fails = 0;
+const ok_silent = (c,m) => { if(!c){ fails++; console.log('  x ' + m); } };
 const ok = (c, m) => { if(!c){ fails++; console.log('  ✗ ' + m); } else console.log('  ✓ ' + m); };
 
 // --- build a 3 player room, host = H ---
@@ -104,52 +105,65 @@ A.applyAct({t:'leave', from:'H'});
 ok(A.S.players.length===2 && A.S.round===null, 'actor leaving clears the round');
 
 
-// --- MOST LIKELY ---
-A.applyAct({t:'join', from:'H', name:'Host'});  // Host rejoins after leaving
+
+// --- ANONYMOUS: resolves to one of two hidden games ---
+A.applyAct({t:'join', from:'H', name:'Host'});     // host rejoins after leaving
 ok(A.S.players.map(p=>p.id).join()==='B,C,H', 'host rejoined at the end of the order');
-A.S.round = null; A.S.turnIdx = 0; A.S.players[1].used = [];
-A.applyAct({t:'pick', from:'B', cat:'likely'});
-A.applyAct({t:'submit', from:'H', p:{q:'Most likely to get arrested'}});
-A.applyAct({t:'submit', from:'C', p:{q:'Most likely to cry'}});
-ok(A.S.round.phase==='nominate', 'likely -> nominate');
-ok(!A.applyAct({t:'nominate', from:'B', pid:'ZZZ'}), 'cannot nominate a non-player');
-ok(!A.applyAct({t:'nominate', from:'C', pid:'H'}), 'only actor nominates');
-A.applyAct({t:'nominate', from:'B', pid:'C'});
-ok(A.S.round.chosen==='C' && A.S.round.phase==='reveal', 'nominated a teammate');
-// reactions
-A.applyAct({t:'reax', from:'H', e:'\u{1F602}'});
-A.applyAct({t:'reax', from:'C', e:'\u{1F602}'});
-ok(Object.keys(A.S.round.reax).length===2, 'two reactions counted');
-A.applyAct({t:'reax', from:'H', e:'\u{1F602}'});
-ok(Object.keys(A.S.round.reax).length===1, 'tapping the same emoji removes it');
-ok(!A.applyAct({t:'reax', from:'H', e:'XX'}), 'unknown emoji rejected');
+A.S.round = null; A.S.turnIdx = 0; A.S.players.forEach(p => p.used = []);
+
+const seen = new Set();
+for(let i=0;i<40;i++){
+  A.S.round = null; A.S.players[0].used = [];
+  A.applyAct({t:'pick', from:'B', cat:'anonymous'});
+  seen.add(A.S.round.type);
+  ok_silent(A.S.round.via === 'anonymous', 'via kept');
+}
+ok(A.S.players[0].used.join()==='anonymous', 'the card marked used is Anonymous, not the hidden game');
+ok(seen.size === 2 && A.ANON.every(t => seen.has(t)), 'Anonymous reaches both hidden games over many rolls');
+
+// --- ONE WORD ---
+A.S.round = null; A.S.turnIdx = 0; A.S.players.forEach(p => p.used = []);
+A.applyAct({t:'pick', from:'B', cat:'anonymous'});
+A.S.round.type = 'oneword'; A.S.round.phase = 'collect'; A.S.round.subs = {};
+ok(!A.applyAct({t:'submit', from:'B', p:{w:'self'}}), 'the person being described cannot submit');
+A.applyAct({t:'submit', from:'C', p:{w:'  Chaotic  '}});
+ok(A.S.round.subs['C'].w === 'Chaotic', 'the word is trimmed');
+ok(A.S.round.phase === 'collect', 'still waiting for the last person');
+A.applyAct({t:'submit', from:'H', p:{w:'loud and messy'}});
+ok(A.S.round.subs['H'].w === 'loud', 'only the first word is kept');
+ok(A.S.round.phase === 'reveal', 'one word goes straight to the reveal, no random pick');
+ok(A.S.round.words.length === 2 && A.S.round.words.slice().sort().join()==='Chaotic,loud', 'both words are revealed');
 A.applyAct({t:'next', from:'B'});
-ok(A.S.history[0].chosen==='Cara' && A.S.history[0].reax.length===1, 'likely + reactions in history');
+ok(A.S.history[0].type==='oneword' && A.S.history[0].words.length===2, 'one word saved in history');
+ok(A.S.history[0].from==='everyone', 'no single author — it is anonymous');
 
-// --- RANK IT ---
-A.S.turnIdx = 1;
-A.applyAct({t:'pick', from:'C', cat:'rank'});
-A.applyAct({t:'submit', from:'H', p:{q:'Rank everyone on who lies most'}});
-A.applyAct({t:'submit', from:'B', p:{q:'Rank everyone on funniest'}});
-ok(A.S.round.phase==='ranking', 'rank -> ranking');
-ok(!A.applyAct({t:'rank', from:'C', order:['H','B']}), 'incomplete ranking rejected');
-ok(!A.applyAct({t:'rank', from:'C', order:['H','H','B']}), 'duplicate ranking rejected');
-A.applyAct({t:'rank', from:'C', order:['B','H','C']});
-ok(A.S.round.phase==='reveal', 'ranking locked');
+// --- MOST LIKELY: everyone votes ---
+A.S.round = null; A.S.turnIdx = 1; A.S.players.forEach(p => p.used = []);
+A.applyAct({t:'pick', from:'C', cat:'anonymous'});
+A.S.round.type = 'likely'; A.S.round.phase = 'collect'; A.S.round.subs = {};
+A.applyAct({t:'submit', from:'B', p:{q:'Who will marry first?'}});
+A.applyAct({t:'submit', from:'H', p:{q:'Who lies most?'}});
+ok(A.S.round.phase === 'vote', 'likely -> vote');
+ok(!A.applyAct({t:'vote', from:'B', pid:'ZZZ'}), 'cannot vote for a non-player');
+A.applyAct({t:'vote', from:'B', pid:'H'});
+A.applyAct({t:'vote', from:'C', pid:'H'});
+ok(A.S.round.phase === 'vote', 'waits until everyone has voted');
+A.applyAct({t:'vote', from:'H', pid:'B'});
+ok(A.S.round.phase === 'reveal', 'last vote opens the results');
+const t2 = A.tally(A.S.round);
+ok(t2[0].name === 'Host' && t2[0].n === 2, 'votes counted right');
 A.applyAct({t:'next', from:'C'});
-ok(A.S.history[0].order.join()==='Bob,Host,Cara', 'ranking saved as names');
+ok(A.S.history[0].tally[0].n === 2, 'vote counts saved in history');
 
-// --- CHICKEN OUT ---
-A.S.turnIdx = 2; A.S.players[2].used = [];
-A.applyAct({t:'pick', from:'H', cat:'truth'});
-ok(!A.applyAct({t:'chicken', from:'H'}), 'cannot chicken out while collecting');
-A.applyAct({t:'submit', from:'B', p:{q:'tell us a secret'}});
-A.applyAct({t:'picknow', from:'B'});
-ok(!A.applyAct({t:'chicken', from:'B'}), 'only the actor can chicken out');
-A.applyAct({t:'chicken', from:'H'});
-ok(A.S.round.phase==='reveal' && A.S.players[2].chicken===1, 'chicken out recorded');
-A.applyAct({t:'next', from:'H'});
-ok(A.S.history[0].chicken===true, 'chicken saved in history');
+// change your vote before the reveal
+A.S.round = null; A.S.turnIdx = 1; A.S.players.forEach(p => p.used = []);
+A.applyAct({t:'pick', from:'C', cat:'anonymous'});
+A.S.round.type='likely'; A.S.round.phase='vote'; A.S.round.picked={from:'B',q:'x'}; A.S.round.votes={};
+A.applyAct({t:'vote', from:'B', pid:'H'});
+A.applyAct({t:'vote', from:'B', pid:'C'});
+ok(A.S.round.votes['B']==='C' && Object.keys(A.S.round.votes).length===1, 'a vote can be changed, not doubled');
+ok(A.applyAct({t:'revealnow', from:'H'}), 'anyone can open the results early');
+ok(A.S.round.phase==='reveal', 'results opened early');
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');
 process.exit(fails?1:0);

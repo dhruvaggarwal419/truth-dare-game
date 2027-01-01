@@ -14,7 +14,7 @@ One person creates a team, gets a 5 letter code, and everyone else joins with th
 
 Get on a call together while you play. It is much better with voices.
 
-## The six modes
+## The five cards
 
 | | What happens |
 |---|---|
@@ -22,21 +22,30 @@ Get on a call together while you play. It is much better with voices.
 | 🔥 **Dare** | Everyone else writes a dare. One is picked at random. The player has to do it and upload a **photo as proof** — the game will not move on without it. Then the person who gave that dare taps "Dare completed". |
 | ⚖️ **Situation** | Everyone else writes **two names**. One pair is picked. The player can save only **one** of them. The other one burns 🔥, with an animation. |
 | 🎭 **Blooper** | Everyone else writes **five names**. One set is picked. The player puts each name on a slot: ❤️ Heart, 🧠 Brain, 🐶 Dog Face, 🤝 Friend, 💩 Poop. |
-| 🫵 **Most Likely** | Everyone else writes a "Most likely to…" line. One is picked. The player points at one actual person in the team — including themselves. |
-| 🪜 **Rank It** | Everyone else writes something to rank people on. The player then ranks the whole team 🥇🥈🥉, nobody is safe. |
+| ❓ **Anonymous** | The wild card. The game secretly rolls one of two games and **nobody knows which** until the reel stops. |
 
-**Turn rule:** in one round you must use all six, in any order. Pick Truth and it greys out until
-you have used the other five. Once all six are gone, they all open again. The six dots under each
-player's name show what they have used.
+### What Anonymous can turn into
+
+| | What happens |
+|---|---|
+| 🗳️ **Most Likely** | Everyone else writes a "Who here…" question, one is picked, and then **everybody votes** for one person — including the person whose turn it is. Nobody sees any vote until the results, which come up as bars with a 👑 on the winner. |
+| 💭 **One Word** | Everyone describes the person whose turn it is in **exactly one word**. The words are then revealed **without names**, so nobody knows who wrote what. |
+
+**Turn rule:** in one round you must use all five cards, in any order. Pick Truth and it greys out
+until you have used the other four. Once all five are gone, they open again. The five dots under
+each player's name show what they have used. Anonymous counts as Anonymous, whichever game it rolls.
 
 ## Extras
 
+- 🎲 **Let fate pick** — can't decide? One tap and the game spins and picks a card for you.
 - 💡 **Surprise me** — stuck for an idea? One tap fills in a ready-made prompt for that mode.
-- 🐔 **Chicken out** — you can refuse. It is announced to everyone and a chicken counter sits next
-  to your name forever.
 - 😂🔥💀👏😳 **Reactions** — everyone can react live to any reveal, and the reactions are saved.
-- 📜 **History** — every question, answer, dare photo, burn, ranking and reaction is kept. Top left button.
-- ⏭️ **Don't wait** — if someone is slow to submit, anyone else can tap *"Pick one now, don't wait"*.
+- 🔊 **Sound and animation** — suspense reels, confetti, a fire sound when a name burns, a drumroll
+  before vote results. All generated in the browser, no audio files. Mute button in the top bar.
+- 📜 **History** — every question, answer, dare photo, burn, vote and word is kept. Top left button.
+- ⏭️ **Don't wait** — if someone is slow, anyone else can tap *"Pick one now, don't wait"*.
+- 🔄 **Refresh is safe** — close the tab, reload, lose signal, whatever. Open the link again and you
+  drop straight back into the same room, same turn. The host can refresh too.
 
 ## Technical
 
@@ -51,8 +60,9 @@ player's name show what they have used.
 
 ### Things to know
 
-- **The host's tab has to stay open.** If the host closes it the game stops (everyone else keeps
-  seeing the last state).
+- A refresh is fine, but **the host should not close the tab for long.** The game state lives in
+  that browser. If the host reloads, the room comes straight back; if the host closes it for good,
+  the game stops.
 - It runs on a public broker, so the room code is the only thing keeping it private.
   Don't put anything genuinely private in there.
 
