@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b12">
+<title>Truth &amp; Dare</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔥</text></svg>">
+</head>
+<body>
+
+<div id="conn" class="conn">connecting…</div>
+
+<!-- ============ HOME ============ -->
+<section id="scr-home" class="screen active">
+  <div class="wrap">
+    <div class="logo">
+      <div class="logo-fire">🔥</div>
+      <h1>Truth <span>&amp;</span> Dare</h1>
+      <p class="tag">Truth · Dare · Situation · Blopper</p>
+    </div>
+
+    <div class="card">
+      <label>Tumhara naam</label>
+      <input id="in-name" type="text" maxlength="14" placeholder="e.g. Dhruv" autocomplete="off">
+
+      <button id="btn-create" class="btn primary big">Create Team</button>
+
+      <div class="or"><span>ya</span></div>
+
+      <label>Team code</label>
+      <input id="in-code" type="text" maxlength="5" placeholder="ABCDE" autocomplete="off" class="code-in">
+      <button id="btn-join" class="btn ghost big">Join Team</button>
+      <div id="home-err" class="err"></div>
+    </div>
+
+    <p class="foot">No login. Bas code share karo aur khelo.</p>
+  </div>
+</section>
+
+<!-- ============ LOBBY ============ -->
+<section id="scr-lobby" class="screen">
+  <div class="wrap">
+    <div class="codebox">
+      <div class="codebox-l">Team code</div>
+      <div id="lobby-code" class="codebox-code">—</div>
+      <button id="btn-copy" class="btn mini">Copy</button>
+    </div>
+
+    <div class="card">
+      <h3 class="ch">Players <span id="lobby-count" class="pill">0</span></h3>
+      <div id="lobby-players" class="players"></div>
+      <div id="lobby-hint" class="hint">Kam se kam 2 players chahiye.</div>
+      <button id="btn-start" class="btn primary big">Start Game</button>
+      <button id="btn-leave" class="btn text">Leave</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ GAME ============ -->
+<section id="scr-game" class="screen">
+  <header class="topbar">
+    <button id="btn-hist" class="btn mini ghost">History</button>
+    <div id="game-code" class="topcode">—</div>
+    <button id="btn-leave2" class="btn mini ghost">Exit</button>
+  </header>
+  <div id="game-body" class="wrap game-wrap"></div>
+</section>
+
+<!-- ============ HISTORY ============ -->
+<section id="scr-history" class="screen">
+  <header class="topbar">
+    <button id="btn-back" class="btn mini ghost">&larr; Back</button>
+    <div class="topcode">History</div>
+    <div style="width:64px"></div>
+  </header>
+  <div id="hist-body" class="wrap"></div>
+</section>
+
+<!-- ============ IMAGE VIEWER ============ -->
+<div id="lightbox" class="lightbox"><img id="lightbox-img" alt="proof"></div>
+
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
